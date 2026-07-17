@@ -1,0 +1,651 @@
+-- Vain Hub V3 (Gemini Cleaned & Fixed Version)
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local Camera = Workspace.CurrentCamera
+
+-- 레이필드(Rayfield) UI 라이브러리 로드
+local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
+
+local Window = Rayfield:CreateWindow({
+    Name = "Vain Hub V3",
+    LoadingTitle = "Script loading...",
+    LoadingSubtitle = "by Vain,UE's luau Script.",
+    ConfigurationSaving = {
+        Enabled = true,
+        FolderName = "MyScriptHub",
+        FileName = "Settings"
+    },
+    Discord = { Enabled = false },
+    KeySystem = false
+})
+
+-- 로컬 플레이어 데이터
+local LocalPlayer = Players.LocalPlayer
+local Character = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+local Humanoid = Character:WaitForChild("Humanoid")
+local RootPart = Character:WaitForChild("HumanoidRootPart")
+
+-- 스크립트 전역 설정값 (Config 테이블)
+local Config = {
+    WalkSpeed = 16,
+    CFrameSpeedEnabled = false,
+    CFrameSpeedMultiplier = 1,
+    JumpPower = 50,
+    InfiniteJump = false,
+    GodMode = false,
+    NoClip = false,
+    FlyEnabled = false,
+    FlySpeed = 50,
+    SpinEnabled = false,
+    SpinSpeed = 20,
+    AimbotEnabled = false,
+    AimbotSmoothness = 0.3,
+    AimbotRange = 100,
+    AimbotTargetPart = "Head",
+    SilentAimEnabled = false,
+    SilentAimTargetPart = "Head",
+    SilentAimRange = 100,
+    ESP_Box = false,
+    ESP_Name = false,
+    ESP_Health = false,
+}
+
+local FlyConnection = nil
+local CurrentAimbotTarget = nil
+
+-- 캐릭터 리스폰 처리 함수
+local function OnCharacterAdded(NewChar)
+    Character = NewChar
+    Humanoid = Character:WaitForChild("Humanoid")
+    RootPart = Character:WaitForChild("HumanoidRootPart")
+end
+LocalPlayer.CharacterAdded:Connect(OnCharacterAdded)
+
+-- 가장 가까운 플레이어(타겟) 탐색 함수
+local function GetClosestPlayer(Range)
+    local ClosestTarget = nil
+    local ClosestDistance = Range or Config.AimbotRange
+    
+    if not Character or not RootPart then return nil end
+    
+    for _, Player in pairs(Players:GetPlayers()) do
+        if Player ~= LocalPlayer and Player.Character and Player.Character:FindFirstChild("HumanoidRootPart") then
+            local TargetRoot = Player.Character.HumanoidRootPart
+            local Distance = (TargetRoot.Position - RootPart.Position).Magnitude
+            
+            if Distance < ClosestDistance then
+                -- 카메라 정면 기준 시야각(FOV) 연산 (화면 뒤에 있는 적 조준 방지)
+                local Direction = (TargetRoot.Position - Camera.CFrame.Position).Unit
+                local DotProduct = Camera.CFrame.LookVector:Dot(Direction)
+                
+                if DotProduct > 0.3 then
+                    ClosestTarget = Player
+                    ClosestDistance = Distance
+                end
+            end
+        end
+    end
+    return ClosestTarget
+end
+
+-- 텔레포트 공통 함수
+local function TeleportToPosition(TargetPosition)
+    pcall(function()
+        if Character and RootPart then
+            RootPart.CFrame = CFrame.new(TargetPosition)
+            Rayfield:Notify({
+                Title = "📍 텔레포트 완료",
+                Content = string.format("이동: %.1f, %.1f, %.1f", TargetPosition.X, TargetPosition.Y, TargetPosition.Z),
+                Duration = 2,
+            })
+        end
+    end)
+end
+
+-- =============================================================================
+-- [1. 플레이어 탭]
+-- =============================================================================
+local TabPlayer = Window:CreateTab("👤 플레이어", 4483362458)
+TabPlayer:CreateSection("이동 및 상태")
+
+TabPlayer:CreateSlider({
+    Name = "기본 이동 속도 (WalkSpeed)",
+    Range = {16, 350},
+    Increment = 1,
+    Suffix = "Speed",
+    CurrentValue = 16,
+    Flag = "WalkSpeedSlider",
+    Callback = function(Val)
+        Config.WalkSpeed = Val
+        if Humanoid then Humanoid.WalkSpeed = Val end
+    end,
+})
+
+TabPlayer:CreateToggle({
+    Name = "⚡ 속도 바이패스 모드 (CFrame Speed)",
+    CurrentValue = false,
+    Flag = "CFrameSpeedToggle",
+    Callback = function(Val)
+        Config.CFrameSpeedEnabled = Val
+    end,
+})
+
+TabPlayer:CreateSlider({
+    Name = "바이패스 속도 배율",
+    Range = {0.1, 5},
+    Increment = 0.1,
+    Suffix = "x",
+    CurrentValue = 1,
+    Flag = "CFrameSpeedSlider",
+    Callback = function(Val)
+        Config.CFrameSpeedMultiplier = Val
+    end,
+})
+
+TabPlayer:CreateSlider({
+    Name = "점프 파워",
+    Range = {0, 500},
+    Increment = 5,
+    Suffix = "Power",
+    CurrentValue = 50,
+    Flag = "JumpPowerSlider",
+    Callback = function(Val)
+        Config.JumpPower = Val
+        if Humanoid then 
+            Humanoid.UseJumpPower = true
+            Humanoid.JumpPower = Val 
+        end
+    end,
+})
+
+TabPlayer:CreateToggle({
+    Name = "무한 점프",
+    CurrentValue = false,
+    Flag = "InfiniteJumpToggle",
+    Callback = function(Val)
+        Config.InfiniteJump = Val
+    end,
+})
+
+TabPlayer:CreateToggle({
+    Name = "갓 모드 (God Mode)",
+    CurrentValue = false,
+    Flag = "GodModeToggle",
+    Callback = function(Val)
+        Config.GodMode = Val
+    end,
+})
+
+TabPlayer:CreateToggle({
+    Name = "노클립 (NoClip)",
+    CurrentValue = false,
+    Flag = "NoClipToggle",
+    Callback = function(Val)
+        Config.NoClip = Val
+    end,
+})
+
+TabPlayer:CreateSection("🌀 스핀 봇 (Spin Bot)")
+
+TabPlayer:CreateToggle({
+    Name = "스핀 활성화",
+    CurrentValue = false,
+    Flag = "SpinToggle",
+    Callback = function(Val)
+        Config.SpinEnabled = Val
+    end,
+})
+
+TabPlayer:CreateSlider({
+    Name = "스핀 속도",
+    Range = {5, 150},
+    Increment = 5,
+    Suffix = "Speed",
+    CurrentValue = 20,
+    Flag = "SpinSpeedSlider",
+    Callback = function(Val)
+        Config.SpinSpeed = Val
+    end,
+})
+
+-- =============================================================================
+-- [2. 이동 탭]
+-- =============================================================================
+local TabMove = Window:CreateTab("🚀 이동", 4483362458)
+TabMove:CreateSection("플라이 (Fly)")
+
+local function ToggleFly(Enable)
+    Config.FlyEnabled = Enable
+    if FlyConnection then
+        FlyConnection:Disconnect()
+        FlyConnection = nil
+    end
+
+    local MyChar = LocalPlayer.Character
+    local MyHum = MyChar and MyChar:FindFirstChildOfClass("Humanoid")
+
+    if Enable then
+        if MyHum then 
+            pcall(function() MyHum:ChangeState(Enum.HumanoidStateType.Physics) end)
+        end
+        
+        -- 비행 루프 연결
+        FlyConnection = RunService.RenderStepped:Connect(function(Delta)
+            local ActiveChar = LocalPlayer.Character
+            local ActiveRoot = ActiveChar and ActiveChar:FindFirstChild("HumanoidRootPart")
+            
+            if not ActiveChar or not ActiveRoot or not Config.FlyEnabled then return end
+            
+            local MoveDirection = Vector3.new()
+            local CamCFrame = Camera.CFrame
+            
+            -- 키 입력 감지 및 방향 결정
+            if UserInputService:IsKeyDown(Enum.KeyCode.W) then MoveDirection = MoveDirection + CamCFrame.LookVector end
+            if UserInputService:IsKeyDown(Enum.KeyCode.S) then MoveDirection = MoveDirection - CamCFrame.LookVector end
+            if UserInputService:IsKeyDown(Enum.KeyCode.A) then MoveDirection = MoveDirection - CamCFrame.RightVector end
+            if UserInputService:IsKeyDown(Enum.KeyCode.D) then MoveDirection = MoveDirection + CamCFrame.RightVector end
+            if UserInputService:IsKeyDown(Enum.KeyCode.Space) then MoveDirection = MoveDirection + Vector3.new(0, 1, 0) end
+            if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then MoveDirection = MoveDirection - Vector3.new(0, 1, 0) end
+
+            -- 속도 잔상 초기화 (물리 엔진 충돌 억제)
+            pcall(function() ActiveRoot.AssemblyLinearVelocity = Vector3.zero end)
+
+            local CamLook = CamCFrame.LookVector
+            
+            if MoveDirection.Magnitude > 0 then
+                local TargetPosition = ActiveRoot.Position + (MoveDirection.Unit * Config.FlySpeed * Delta)
+                -- [시선 고정 고침] 캐릭터가 이동할 때 카메라의 수평 시선을 바라보도록 연동
+                ActiveRoot.CFrame = CFrame.lookAt(TargetPosition, TargetPosition + Vector3.new(CamLook.X, 0, CamLook.Z))
+            else
+                -- [시선 고정 고침] 가만히 정지해 있어도 마우스를 돌리면 캐릭터가 함께 회전
+                ActiveRoot.CFrame = CFrame.lookAt(ActiveRoot.Position, ActiveRoot.Position + Vector3.new(CamLook.X, 0, CamLook.Z))
+            end
+        end)
+        
+        Rayfield:Notify({ Title = "✈️ 플라이", Content = "플라이 활성화됨 (카메라 락 동기화 완료)", Duration = 1.5 })
+    else
+        if MyHum then 
+            pcall(function() MyHum:ChangeState(Enum.HumanoidStateType.GettingUp) end)
+        end
+        local ActiveChar = LocalPlayer.Character
+        local ActiveRoot = ActiveChar and ActiveChar:FindFirstChild("HumanoidRootPart")
+        if ActiveRoot then 
+            pcall(function() ActiveRoot.AssemblyLinearVelocity = Vector3.zero end) 
+        end
+        
+        Rayfield:Notify({ Title = "✈️ 플라이", Content = "플라이 비활성화됨", Duration = 1.5 })
+    end
+end
+
+TabMove:CreateToggle({
+    Name = "플라이 활성화",
+    CurrentValue = false,
+    Flag = "FlyToggle",
+    Callback = function(Val)
+        ToggleFly(Val)
+    end,
+})
+
+TabMove:CreateSlider({
+    Name = "플라이 속도",
+    Range = {10, 300},
+    Increment = 5,
+    Suffix = "Speed",
+    CurrentValue = 50,
+    Flag = "FlySpeedSlider",
+    Callback = function(Val)
+        Config.FlySpeed = Val
+    end,
+})
+
+TabMove:CreateSection("텔레포트")
+
+TabMove:CreateInput({
+    Name = "텔레포트 좌표 (X, Y, Z)",
+    PlaceholderText = "0, 0, 0",
+    Flag = "TeleportInput",
+    Callback = function(Txt)
+        local Coords = {}
+        for Num in string.gmatch(Txt, "[^,]+") do
+            table.insert(Coords, tonumber(Num))
+        end
+        if #Coords == 3 then
+            TeleportToPosition(Vector3.new(Coords[1], Coords[2], Coords[3]))
+        end
+    end
+})
+
+TabMove:CreateButton({
+    Name = "📍 현재 위치 저장",
+    Callback = function()
+        if RootPart then
+            _G.SavedPosition = RootPart.Position
+            Rayfield:Notify({ Title = "✅ 저장 완료", Content = "위치가 저장되었습니다.", Duration = 2 })
+        end
+    end,
+})
+
+TabMove:CreateButton({
+    Name = "🔙 저장된 위치로 이동",
+    Callback = function()
+        if _G.SavedPosition then
+            TeleportToPosition(_G.SavedPosition)
+        end
+    end,
+})
+
+-- =============================================================================
+-- [3. 에임봇 탭]
+-- =============================================================================
+local TabAim = Window:CreateTab("🎯 에임봇", 4483362458)
+TabAim:CreateSection("에임봇 설정")
+
+TabAim:CreateToggle({
+    Name = "에임봇 활성화",
+    CurrentValue = false,
+    Flag = "AimbotToggle",
+    Callback = function(Val)
+        Config.AimbotEnabled = Val
+        if not Val then CurrentAimbotTarget = nil end
+    end,
+})
+
+TabAim:CreateSlider({
+    Name = "에임 부드러움",
+    Range = {0, 1},
+    Increment = 0.05,
+    Suffix = "Smooth",
+    CurrentValue = 0.3,
+    Flag = "AimbotSmoothness",
+    Callback = function(Val)
+        Config.AimbotSmoothness = Val
+    end,
+})
+
+TabAim:CreateSlider({
+    Name = "에임 사거리",
+    Range = {10, 500},
+    Increment = 10,
+    Suffix = "Studs",
+    CurrentValue = 100,
+    Flag = "AimbotRange",
+    Callback = function(Val)
+        Config.AimbotRange = Val
+    end,
+})
+
+TabAim:CreateDropdown({
+    Name = "조준할 부위",
+    Options = {"Head", "UpperTorso", "LowerTorso", "HumanoidRootPart"},
+    CurrentOption = {"Head"},
+    Flag = "AimbotPart",
+    Callback = function(Opt)
+        Config.AimbotTargetPart = type(Opt) == "table" and Opt[1] or Opt
+    end,
+})
+
+TabAim:CreateSection("사일런트 에임")
+
+TabAim:CreateToggle({
+    Name = "사일런트 에임 활성화",
+    CurrentValue = false,
+    Flag = "SilentAimToggle",
+    Callback = function(Val)
+        Config.SilentAimEnabled = Val
+    end,
+})
+
+TabAim:CreateSlider({
+    Name = "사일런트 에임 사거리",
+    Range = {10, 500},
+    Increment = 10,
+    Suffix = "Studs",
+    CurrentValue = 100,
+    Flag = "SilentAimRange",
+    Callback = function(Val)
+        Config.SilentAimRange = Val
+    end,
+})
+
+-- =============================================================================
+-- [4. ESP 탭]
+-- =============================================================================
+local TabEsp = Window:CreateTab("👁️ ESP", 4483362458)
+TabEsp:CreateSection("ESP 설정")
+
+TabEsp:CreateToggle({
+    Name = "📦 하이라이트 ESP (Box/Highlight)",
+    CurrentValue = false,
+    Flag = "ESPBoxToggle",
+    Callback = function(Val)
+        Config.ESP_Box = Val
+    end,
+})
+
+TabEsp:CreateToggle({
+    Name = "🏷️ 이름 ESP (Name)",
+    CurrentValue = false,
+    Flag = "ESPNameToggle",
+    Callback = function(Val)
+        Config.ESP_Name = Val
+    end,
+})
+
+TabEsp:CreateToggle({
+    Name = "❤️ 체력 바 ESP (Health)",
+    CurrentValue = false,
+    Flag = "ESPHealthToggle",
+    Callback = function(Val)
+        Config.ESP_Health = Val
+    end,
+})
+
+-- 플레이어 커스텀 ESP 빌드 함수
+local function ApplyPlayerESP(TargetPlayer, TargetChar)
+    if not TargetChar then return end
+
+    -- 1. 박스 하이라이트 레이어 설정
+    local Highlight = TargetChar:FindFirstChild("ESPHighlight")
+    if not Highlight then
+        Highlight = Instance.new("Highlight")
+        Highlight.Name = "ESPHighlight"
+        Highlight.FillColor = Color3.fromRGB(255, 0, 0)
+        Highlight.FillTransparency = 0.5
+        Highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+        Highlight.OutlineTransparency = 0
+        Highlight.Parent = TargetChar
+    end
+    Highlight.Enabled = Config.ESP_Box
+
+    local Head = TargetChar:WaitForChild("Head", 2)
+    if not Head then return end
+
+    -- 2. 빌보드 UI 세팅 (이름 및 체력바 플로팅)
+    local Gui = Head:FindFirstChild("ESPGui")
+    if not Gui then
+        Gui = Instance.new("BillboardGui")
+        Gui.Name = "ESPGui"
+        Gui.Adornee = Head
+        Gui.Size = UDim2.new(0, 100, 0, 40)
+        Gui.StudsOffset = Vector3.new(0, 2.5, 0)
+        Gui.AlwaysOnTop = true
+        Gui.Parent = Head
+
+        local NameLabel = Instance.new("TextLabel")
+        NameLabel.Name = "NameLabel"
+        NameLabel.Size = UDim2.new(1, 0, 0.5, 0)
+        NameLabel.Position = UDim2.new(0, 0, 0, 0)
+        NameLabel.BackgroundTransparency = 1
+        NameLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+        NameLabel.TextStrokeTransparency = 0
+        NameLabel.TextSize = 13
+        NameLabel.Font = Enum.Font.SourceSansBold
+        NameLabel.Text = TargetPlayer.Name
+        NameLabel.Parent = Gui
+
+        local HealthBg = Instance.new("Frame")
+        HealthBg.Name = "HealthBg"
+        HealthBg.Size = UDim2.new(1, 0, 0.3, 0)
+        HealthBg.Position = UDim2.new(0, 0, 0.5, 0)
+        HealthBg.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+        HealthBg.BorderSizePixel = 0
+        HealthBg.Parent = Gui
+
+        local HealthBar = Instance.new("Frame")
+        HealthBar.Name = "HealthBar"
+        HealthBar.Size = UDim2.new(1, 0, 1, 0)
+        HealthBar.BackgroundColor3 = Color3.fromRGB(0, 255, 0)
+        HealthBar.BorderSizePixel = 0
+        HealthBar.Parent = HealthBg
+    end
+
+    local NameLabel = Gui:FindFirstChild("NameLabel")
+    if NameLabel then NameLabel.Visible = Config.ESP_Name end
+
+    local HealthBg = Gui:FindFirstChild("HealthBg")
+    if HealthBg then
+        HealthBg.Visible = Config.ESP_Health
+        local TargetHum = TargetChar:FindFirstChild("Humanoid")
+        if TargetHum then
+            local Percent = math.clamp(TargetHum.Health / TargetHum.MaxHealth, 0, 1)
+            local Bar = HealthBg:FindFirstChild("HealthBar")
+            if Bar then
+                Bar.Size = UDim2.new(Percent, 0, 1, 0)
+                -- 체력이 낮아질수록 초록색 -> 빨간색으로 그라데이션 전환
+                Bar.BackgroundColor3 = Color3.fromRGB(255 * (1 - Percent), 255 * Percent, 0)
+            end
+        end
+    end
+end
+
+-- =============================================================================
+-- [5. 키바인드 탭]
+-- =============================================================================
+local TabKey = Window:CreateTab("⌨️ 키바인드", 4483362458)
+
+TabKey:CreateKeybind({
+    Name = "플라이 토글 (F)",
+    CurrentKeybind = "F",
+    Flag = "FlyKeybind",
+    Callback = function()
+        ToggleFly(not Config.FlyEnabled)
+    end,
+})
+
+TabKey:CreateKeybind({
+    Name = "에임봇 토글 (G)",
+    CurrentKeybind = "G",
+    Flag = "AimbotKeybind",
+    Callback = function()
+        Config.AimbotEnabled = not Config.AimbotEnabled
+        Rayfield:Notify({
+            Title = "에임봇",
+            Content = Config.AimbotEnabled and "활성화됨" or "비활성화됨",
+            Duration = 1.5,
+        })
+    end,
+})
+
+-- 무한 점프 입력을 위한 연결
+UserInputService.JumpRequest:Connect(function()
+    if Config.InfiniteJump and Humanoid then
+        Humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+    end
+end)
+
+-- =============================================================================
+-- 실시간 상태 감지 연산 루프 (Stepped) - 물리 및 상태 주기 일치
+-- =============================================================================
+RunService.Stepped:Connect(function()
+    -- 1. 노클립 연산
+    if Config.NoClip and Character then
+        for _, Part in pairs(Character:GetDescendants()) do
+            if Part:IsA("BasePart") then
+                Part.CanCollide = false
+            end
+        end
+    end
+
+    -- 2. 갓 모드 (무한 체력 유지) 연산
+    if Config.GodMode and Humanoid then
+        if Humanoid.Health < Humanoid.MaxHealth then
+            Humanoid.Health = Humanoid.MaxHealth
+        end
+    end
+
+    -- 3. 기본 이동 속도 고정 변형
+    if Config.WalkSpeed ~= 16 and Humanoid and not Config.CFrameSpeedEnabled then
+        Humanoid.WalkSpeed = Config.WalkSpeed
+    end
+end)
+
+-- =============================================================================
+-- 실시간 프레임 렌더링 루프 (RenderStepped) - 화면 업데이트 주기 일치
+-- =============================================================================
+RunService.RenderStepped:Connect(function()
+    -- 1. 스핀 봇 처리
+    if Config.SpinEnabled and RootPart then
+        pcall(function()
+            RootPart.CFrame = RootPart.CFrame * CFrame.Angles(0, math.rad(Config.SpinSpeed), 0)
+        end)
+    end
+
+    -- 2. CFrame 스피드 핵(속도 바이패스) 처리
+    if Config.CFrameSpeedEnabled and Character and Humanoid and RootPart and not Config.FlyEnabled then
+        if Humanoid.MoveDirection.Magnitude > 0 then
+            RootPart.CFrame = RootPart.CFrame + (Humanoid.MoveDirection * Config.CFrameSpeedMultiplier)
+        end
+    end
+
+    -- 3. 에임봇 락온 및 하드 락 렌더링
+    if Config.AimbotEnabled and Character and RootPart and Camera then
+        local Target = GetClosestPlayer(Config.AimbotRange)
+        CurrentAimbotTarget = Target
+        
+        if Target and Target.Character then
+            local TargetPart = Target.Character:FindFirstChild(Config.AimbotTargetPart)
+            if TargetPart then
+                local TargetPos = TargetPart.Position
+                local CamCFrame = Camera.CFrame
+                local TargetDirection = (TargetPos - CamCFrame.Position).Unit
+                local CurrentLook = CamCFrame.LookVector
+                -- 보간법(Lerp)을 사용한 보드라운 조준 보정
+                local SmoothedLook = CurrentLook:Lerp(TargetDirection, Config.AimbotSmoothness)
+                
+                Camera.CFrame = CFrame.lookAt(CamCFrame.Position, CamCFrame.Position + SmoothedLook)
+            end
+        end
+    end
+
+    -- 4. 전체 유저 대상 실시간 ESP 연산
+    for _, TargetPlayer in pairs(Players:GetPlayers()) do
+        if TargetPlayer ~= LocalPlayer and TargetPlayer.Character then
+            ApplyPlayerESP(TargetPlayer, TargetPlayer.Character)
+        end
+    end
+end)
+
+-- =============================================================================
+-- 사일런트 에임 마우스 트리거 핸들링
+-- =============================================================================
+local Mouse = LocalPlayer:GetMouse()
+Mouse.Button1Down:Connect(function()
+    if Config.SilentAimEnabled then
+        local Target = GetClosestPlayer(Config.SilentAimRange)
+        if Target and Target.Character then
+            local TargetPart = Target.Character:FindFirstChild(Config.SilentAimTargetPart)
+            if TargetPart then
+                Mouse.Target = TargetPart
+            end
+        end
+    end
+end)
+
+-- 스크립트 실행 알림 완료
+Rayfield:Notify({
+    Title = "Script was successfully loaded.",
+    Content = "Runned.",
+    Duration = 3,
+})
